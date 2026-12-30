@@ -29,11 +29,11 @@ em{display:block;font-style:normal;font-weight:400;font-size:13px;margin-top:3px
 <button data-w="2-qavat"><span>2-qavatni ochish<em>Chizma va 3D ko‘rinish · 6 dush, 2 hojatxona</em></span></button>
 <div id="x" role="status"></div></form></main>
 <script>
-async function dec(file,kod){const b=new Uint8Array(await (await fetch(file==='2-qavat.enc'?file+'?rev=wc68-w20-walk1':file,{cache:'no-store'})).arrayBuffer());
+async function dec(file,kod){const b=new Uint8Array(await (await fetch(file==='2-qavat.enc'?file+'?rev=wc68-w20-variant1':file,{cache:'no-store'})).arrayBuffer());
 const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(kod),'PBKDF2',false,['deriveKey']);
 const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b.slice(0,16),iterations:200000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);
 return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(16,28)},key,b.slice(28));}
-async function och(kod,w){const html=new TextDecoder().decode(await dec(w+'.enc',kod));document.open();document.write(html);document.close();}
+async function och(kod,w){const html=new TextDecoder().decode(await dec(w+'.enc',kod));rfMount(html);}
 
 const f=document.getElementById('f'),x=document.getElementById('x'),input=document.getElementById('k');
 f.onsubmit=async e=>{
@@ -44,5 +44,38 @@ f.onsubmit=async e=>{
  try{await och(input.value,which);}
  catch(err){x.textContent=err.name==='OperationError'?'Kirish kodi noto‘g‘ri.':'Fayl yuklanmadi. Internet aloqasini tekshirib, qayta urinib ko‘ring.';buttons.forEach(b=>b.disabled=false);input.select();}
 };
+// Only a tab just opened by this unlocked editor can consume its one-time handoff.
+function rfMount(html,view){
+ document.open();
+ const pending=new Map();
+ window.__rfLaunch=function(url,view){
+  if(url.origin!==location.origin||url.pathname!==location.pathname)return false;
+  const tab=window.open(url.href,'_blank');
+  if(!tab)return false;
+  pending.set(tab,{href:url.href,view});
+  setTimeout(()=>pending.delete(tab),30000);
+  return true;
+ };
+ window.__rfTake=function(tab){
+  const entry=pending.get(tab);
+  if(!entry||tab.location.href!==entry.href)return null;
+  pending.delete(tab);
+  return {html,view:entry.view};
+ };
+ window.__rfInitialView=view;
+ document.write(html);document.close();
+}
+function rfResume(){
+ if(!window.opener||!new URL(location.href).searchParams.has('variant'))return;
+ let data;
+ try{
+  if(window.opener.location.origin!==location.origin)return;
+  data=window.opener.__rfTake?.(window);
+ }catch{return}
+ if(!data)return;
+ window.opener=null;
+ rfMount(data.html,data.view);
+}
+window.addEventListener('load',()=>setTimeout(rfResume,0),{once:true});
 </script>
 </body></html>

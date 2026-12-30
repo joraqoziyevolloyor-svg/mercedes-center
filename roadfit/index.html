@@ -29,11 +29,136 @@ em{display:block;font-style:normal;font-weight:400;font-size:13px;margin-top:3px
 <button data-w="2-qavat"><span>2-qavatni ochish<em>Chizma va 3D ko‘rinish · 6 dush, 2 hojatxona</em></span></button>
 <div id="x" role="status"></div></form></main>
 <script>
-async function dec(file,kod){const b=new Uint8Array(await (await fetch(file==='2-qavat.enc'?file+'?rev=wc68-w20-variant1':file,{cache:'no-store'})).arrayBuffer());
+const rfEndpoint='https://roadfit-variants-v68.joraqoziyevolloyor.workers.dev/v1';
+async function rfApi(path,method,body,token,short=false){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),short?8500:17000);
+ try{
+  const response=await fetch(rfEndpoint+path,{method,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
+   signal:controller.signal,headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},
+   body:body?JSON.stringify(body):undefined,keepalive:method==='PUT'&&JSON.stringify(body).length<32000});
+  if(!response.ok)throw Object.assign(new Error('sync'),{status:response.status});
+  return await response.json();
+ }finally{clearTimeout(timer)}
+}
+function rfAuthenticate(pin){
+ return rfApi('/session','POST',{pin},null,true).then(r=>r.token).catch(()=>null);
+}
+function rfRemote(session){
+ const prefix='roadfit-2-qavat-wc68-w20-design-v1.variant.',active=new URL(location.href).searchParams.get('variant');
+ const valid=id=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
+ const remote=new Map(),working=new Map(),issues=new Map(),timers=new Map();
+ const key=id=>prefix+id,meta=id=>key(id)+'.sync';
+ const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
+ const copy=id=>read(key(id)),stamp=id=>read(meta(id));
+ const rev=(o,id)=>o?.edit||id;
+ const dirty=id=>!!copy(id)&&rev(copy(id),id)!==stamp(id)?.revision;
+ let refresh=null,problem='',ready=false;
+ const client={active,remote,working,issues,dirty,stamp,copy,valid,schedule,flush,scan,prepare,resolve,notify(){},
+  get problem(){return problem},get ready(){return ready}};
+ function explain(err){
+  if(err?.status===401)return 'Saytga qayta kiring';
+  if(err?.status===409)return 'Boshqa kompyuterda o‘zgargan';
+  if(err?.status===413)return 'Fayl hajmi katta';
+  if(err?.status===422)return 'Reja ma’lumotlarini tekshiring';
+  if(err?.name==='QuotaExceededError')return 'Brauzer xotirasi to‘lgan';
+  return 'Serverga ulanilmadi';
+ }
+ async function api(path,method='GET',data){
+  const token=await session;
+  if(!token)throw Object.assign(new Error('session'),{status:401});
+  return rfApi('/variants'+path,method,data,token);
+ }
+ function updateRow(o){
+  const {id,name,updated,revision}=o;
+  remote.set(id,{id,name,updated,revision});
+ }
+ // Fetch before the editor reads the selected project. A pending local edit
+ // always wins locally until the server explicitly accepts it.
+ async function prepare(){
+  if(!valid(active)||dirty(active))return;
+  const before=localStorage.getItem(key(active));
+  try{
+   const v=await api('/'+active);updateRow(v);
+   if(localStorage.getItem(key(active))!==before||dirty(active))return;
+   install(v);
+  }catch(e){if(e.status!==404)problem=explain(e)}
+ }
+ function install(v){
+  const r={proj:v.proj,name:v.name,savedAt:v.updated,edit:v.revision};
+  if(!copy(v.id)||rev(copy(v.id),v.id)!==v.revision)localStorage.setItem(key(v.id),JSON.stringify(r));
+  localStorage.setItem(meta(v.id),JSON.stringify({revision:v.revision,updated:v.updated}));
+  updateRow(v);issues.delete(v.id);
+ }
+ async function send(id){
+  while(dirty(id)){
+   const row=copy(id),prior=stamp(id),revision=rev(row,id);
+   if(!row?.proj||!row.name)throw Object.assign(new Error('format'),{status:422});
+   const result=await api('/'+id,'PUT',{base:prior?.revision||null,revision,name:row.name,proj:row.proj});
+   const current=stamp(id);
+   if(current?.revision!==prior?.revision&&current?.revision!==revision)continue;
+   localStorage.setItem(meta(id),JSON.stringify({revision,updated:result.updated}));
+   updateRow(result);issues.delete(id);
+  }
+ }
+ function flush(id){
+  clearTimeout(timers.get(id));timers.delete(id);
+  if(!valid(id))return Promise.resolve();
+  if(working.has(id))return working.get(id);
+  if(!dirty(id))return Promise.resolve();
+  const task=send(id).catch(err=>{
+   if(err.status===409&&!dirty(id))return;
+   issues.set(id,{message:explain(err),conflict:err.status===409});
+  }).finally(()=>{working.delete(id);client.notify()});
+  working.set(id,task);client.notify();return task;
+ }
+ function schedule(id){
+  if(!valid(id)||issues.get(id)?.conflict)return;
+  clearTimeout(timers.get(id));timers.set(id,setTimeout(()=>flush(id),550));client.notify();
+ }
+ async function scan(){
+  if(refresh)return refresh;
+  refresh=(async()=>{
+   try{
+    const list=await api('');
+    for(const v of list.variants)if(valid(v.id)&&(remote.get(v.id)?.updated||0)<=v.updated)updateRow(v);
+    ready=true;problem='';
+    const pending=[];
+    for(let i=0;i<localStorage.length;i++){
+     const k=localStorage.key(i);
+     if(!k?.startsWith(prefix))continue;
+     const id=k.slice(prefix.length);
+     if(valid(id)&&dirty(id)&&!issues.get(id)?.conflict)pending.push(id);
+    }
+    client.notify();
+    for(const id of pending)await flush(id);
+   }catch(err){problem=explain(err)}
+   finally{refresh=null;client.notify()}
+  })();
+  return refresh;
+ }
+ // A conflict is only resolved after the user's drawing exists under a new
+ // server id. Never replace an on-device edit made while the copy was saving.
+ async function resolve(id){
+  const raw=localStorage.getItem(key(id)),row=JSON.parse(raw);
+  if(!row||!issues.get(id)?.conflict)throw Error('refresh');
+  const next=crypto.randomUUID(),name=row.name.slice(0,40)+' · nusxa '+next.slice(0,5);
+  const created=await api('/'+next,'PUT',{base:null,revision:next,name,proj:row.proj});
+  updateRow(created);
+  const latest=await api('/'+id);
+  if(localStorage.getItem(key(id))!==raw)throw Error('changed');
+  install({...created,proj:row.proj});
+  install(latest);
+  return next;
+ }
+ return client;
+}
+
+async function dec(file,kod){const b=new Uint8Array(await (await fetch(file==='2-qavat.enc'?file+'?rev=wc68-w20-sync1':file,{cache:'no-store'})).arrayBuffer());
 const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(kod),'PBKDF2',false,['deriveKey']);
 const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b.slice(0,16),iterations:200000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);
 return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(16,28)},key,b.slice(28));}
-async function och(kod,w){const html=new TextDecoder().decode(await dec(w+'.enc',kod));rfMount(html);}
+async function och(kod,w){const html=new TextDecoder().decode(await dec(w+'.enc',kod));await rfMount(html,null,rfAuthenticate(kod));}
 
 const f=document.getElementById('f'),x=document.getElementById('x'),input=document.getElementById('k');
 f.onsubmit=async e=>{
@@ -45,7 +170,13 @@ f.onsubmit=async e=>{
  catch(err){x.textContent=err.name==='OperationError'?'Kirish kodi noto‘g‘ri.':'Fayl yuklanmadi. Internet aloqasini tekshirib, qayta urinib ko‘ring.';buttons.forEach(b=>b.disabled=false);input.select();}
 };
 // Only a tab just opened by this unlocked editor can consume its one-time handoff.
-function rfMount(html,view){
+async function rfMount(html,view,session){
+ const remote=rfRemote(session);
+ if(remote.valid(remote.active)){
+  x.textContent='Variant ochilmoqda…';
+  await remote.prepare();
+ }
+ window.__rfRemote=remote;
  document.open();
  const pending=new Map();
  window.__rfLaunch=function(url,view){
@@ -60,7 +191,7 @@ function rfMount(html,view){
   const entry=pending.get(tab);
   if(!entry||tab.location.href!==entry.href)return null;
   pending.delete(tab);
-  return {html,view:entry.view};
+  return {html,view:entry.view,session};
  };
  window.__rfInitialView=view;
  document.write(html);document.close();
@@ -74,7 +205,7 @@ function rfResume(){
  }catch{return}
  if(!data)return;
  window.opener=null;
- rfMount(data.html,data.view);
+ rfMount(data.html,data.view,data.session);
 }
 window.addEventListener('load',()=>setTimeout(rfResume,0),{once:true});
 </script>

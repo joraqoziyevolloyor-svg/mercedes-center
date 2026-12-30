@@ -26,10 +26,10 @@ em{display:block;font-style:normal;font-weight:400;font-size:13px;margin-top:3px
 <form id="f"><h1>ROADFIT · Zal</h1>
 <label for="k">Kirish kodi</label>
 <input id="k" type="password" autocomplete="off" inputmode="numeric" pattern="[0-9]+" required autofocus>
-<button data-w="2-qavat"><span>2-qavatni ochish<em>Chizma va 3D ko‘rinish · 5 dush, 2 hojatxona</em></span></button>
+<button data-w="2-qavat"><span>2-qavatni ochish<em>Chizma va 3D ko‘rinish · 6 dush, 2 hojatxona</em></span></button>
 <div id="x" role="status"></div></form></main>
 <script>
-async function dec(file,kod){const b=new Uint8Array(await (await fetch(file==='2-qavat.enc'?file+'?rev=wc68-2':file,{cache:'no-store'})).arrayBuffer());
+async function dec(file,kod){const b=new Uint8Array(await (await fetch(file==='2-qavat.enc'?file+'?rev=wc68-6a':file,{cache:'no-store'})).arrayBuffer());
 const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(kod),'PBKDF2',false,['deriveKey']);
 const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b.slice(0,16),iterations:200000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);
 return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(16,28)},key,b.slice(28));}

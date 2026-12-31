@@ -154,7 +154,7 @@ function rfRemote(session){
  return client;
 }
 
-async function dec(file,kod){const b=new Uint8Array(await (await fetch(file==='2-qavat.enc'?file+'?rev=wc68-w20-sync1':file,{cache:'no-store'})).arrayBuffer());
+async function dec(file,kod){const b=new Uint8Array(await (await fetch(file==='2-qavat.enc'?file+'?rev=wc68-w20-seat1':file,{cache:'no-store'})).arrayBuffer());
 const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(kod),'PBKDF2',false,['deriveKey']);
 const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b.slice(0,16),iterations:200000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);
 return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(16,28)},key,b.slice(28));}
